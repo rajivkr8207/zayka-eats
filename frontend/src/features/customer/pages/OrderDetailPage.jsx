@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, Suspense, lazy } from 'react';
 import { useParams, Link } from 'react-router';
 import {
   FiArrowLeft,
@@ -11,16 +11,52 @@ import { useOrder } from '../../order/hooks/useOrder.js';
 import OrderTimeline from '../../order/components/OrderTimeline.jsx';
 import OrderStatusBadge from '../../order/components/OrderStatusBadge.jsx';
 import { toast } from 'react-toastify';
+import { getSocket } from '../../../lib/socket.js';
+
+// Lazy-load map (Leaflet is heavy — keep initial bundle lean)
+const LiveTrackingMap = lazy(
+  () => import('../../delivery/components/LiveTrackingMap.jsx')
+);
 
 const OrderDetailPage = () => {
   const { orderId } = useParams();
-  const { currentOrder, fetchOrderById, cancel, isLoading } = useOrder();
+  const { currentOrder, fetchOrderById, cancel, isLoading, error } = useOrder();
   const [isCancelling, setIsCancelling] = useState(false);
+  const [riderLocation, setRiderLocation] = useState(null);
 
   useEffect(() => {
     if (orderId) {
-      fetchOrderById(orderId);
+      fetchOrderById(orderId).catch(() => {});
     }
+  }, [orderId, fetchOrderById]);
+
+  useEffect(() => {
+    if (!orderId) return;
+    const socket = getSocket();
+    const handleStatusUpdate = (payload) => {
+      if (!payload?.orderId || payload.orderId === orderId) {
+        fetchOrderById(orderId).catch(() => {});
+      }
+    };
+    const handleRiderLocation = (payload) => {
+      if (payload?.orderId === orderId && payload.latitude && payload.longitude) {
+        setRiderLocation({
+          latitude: payload.latitude,
+          longitude: payload.longitude,
+          updatedAt: payload.updatedAt,
+        });
+      }
+    };
+    if (socket) {
+      socket.on('order:status_updated', handleStatusUpdate);
+      socket.on('rider:location_updated', handleRiderLocation);
+    }
+    return () => {
+      if (socket) {
+        socket.off('order:status_updated', handleStatusUpdate);
+        socket.off('rider:location_updated', handleRiderLocation);
+      }
+    };
   }, [orderId, fetchOrderById]);
 
   if (isLoading) {
@@ -35,8 +71,11 @@ const OrderDetailPage = () => {
   if (!currentOrder) {
     return (
       <div className="max-w-md mx-auto my-12 p-8 rounded-3xl bg-surface border border-border-strong text-center space-y-3">
-        <h2 className="text-lg font-bold text-text-primary">Order Not Found</h2>
-        <Link to="/orders" className="text-xs text-brand font-bold hover:underline">
+        <h2 className="text-lg font-bold text-text-primary">
+          {error ? 'Unable to Load Order' : 'Order Not Found'}
+        </h2>
+        {error && <p className="text-xs text-text-muted">{error}</p>}
+        <Link to="/orders" className="text-xs text-brand font-bold hover:underline inline-block">
           Back to My Orders
         </Link>
       </div>
@@ -50,7 +89,8 @@ const OrderDetailPage = () => {
     items = [],
     deliveryAddress,
     deliveryPartner,
-    status,
+    orderStatus,
+    status: _status,
     totalAmount,
     subtotal,
     deliveryFee = 30,
@@ -59,7 +99,9 @@ const OrderDetailPage = () => {
     createdAt,
   } = currentOrder;
 
+  const status = orderStatus || _status;
   const canCancel = ['pending', 'confirmed'].includes(status?.toLowerCase());
+  const effectiveRiderLocation = riderLocation || currentOrder?.riderLocation || null;
 
   const handleCancel = async () => {
     const reason = window.prompt('Please provide a reason for cancelling:');
@@ -115,28 +157,83 @@ const OrderDetailPage = () => {
 
         {/* Delivery Partner Details (if assigned) */}
         {deliveryPartner && (
-          <div className="p-4 rounded-2xl bg-surface-elevated border border-border-subtle flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-purple-500/10 text-purple-500">
-                <FiTruck className="w-5 h-5" />
+          <div className="p-4 rounded-2xl bg-surface-elevated border border-border-subtle space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-purple-500/10 text-purple-500">
+                  <FiTruck className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-text-primary">
+                    {deliveryPartner.fullName || 'Delivery Partner'}
+                  </p>
+                  <p className="text-[11px] text-text-muted">Assigned Delivery Hero 🛵</p>
+                </div>
               </div>
-              <div>
-                <p className="text-xs font-bold text-text-primary">
-                  {deliveryPartner.fullName || 'Delivery Partner'}
-                </p>
-                <p className="text-[11px] text-text-muted">Assigned Delivery Hero 🛵</p>
-              </div>
+              {deliveryPartner.mobile && (
+                <a
+                  href={`tel:${deliveryPartner.mobile}`}
+                  className="p-2 rounded-xl bg-brand text-white text-xs font-bold flex items-center gap-1 shadow-sm"
+                >
+                  <FiPhone className="w-3.5 h-3.5" /> Call
+                </a>
+              )}
             </div>
-            {deliveryPartner.mobile && (
-              <a
-                href={`tel:${deliveryPartner.mobile}`}
-                className="p-2 rounded-xl bg-brand text-white text-xs font-bold flex items-center gap-1 shadow-sm"
-              >
-                <FiPhone className="w-3.5 h-3.5" /> Call
-              </a>
+            {effectiveRiderLocation && (
+              <p className="text-[11px] text-emerald-500 font-semibold flex items-center gap-1.5 pt-1 border-t border-border-subtle">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping inline-block" />
+                Rider GPS active — live route &amp; ETA on map below
+              </p>
             )}
           </div>
         )}
+
+        {/* ── Live Tracking Map ── */}
+        {(() => {
+          const isTrackable = !['pending', 'cancelled'].includes(status?.toLowerCase());
+          const restCoords = restaurant?.location?.coordinates?.length === 2
+            ? { lat: restaurant.location.coordinates[1], lng: restaurant.location.coordinates[0] }
+            : null;
+          const custCoords = deliveryAddress?.location?.coordinates?.length === 2
+            ? { lat: deliveryAddress.location.coordinates[1], lng: deliveryAddress.location.coordinates[0] }
+            : null;
+          if (!isTrackable || (!restCoords && !custCoords && !restaurant && !deliveryAddress)) return null;
+          const restAddr = [
+            restaurant?.name,
+            typeof restaurant?.address === 'string' ? restaurant.address : restaurant?.address?.addressLine1,
+            restaurant?.city,
+            restaurant?.state,
+            restaurant?.pincode,
+          ].filter(Boolean).join(', ');
+          const custAddr = [
+            deliveryAddress?.addressLine1 || deliveryAddress?.street,
+            deliveryAddress?.city,
+            deliveryAddress?.state,
+            deliveryAddress?.pincode || deliveryAddress?.pinCode,
+          ].filter(Boolean).join(', ');
+          return (
+            <div className="rounded-2xl overflow-hidden border border-border-subtle" style={{ height: 300 }}>
+              <Suspense
+                fallback={
+                  <div className="flex items-center justify-center h-full bg-surface-elevated text-text-muted text-xs">
+                    Loading map…
+                  </div>
+                }
+              >
+                <LiveTrackingMap
+                  restaurantCoords={restCoords}
+                  customerCoords={custCoords}
+                  riderCoords={effectiveRiderLocation}
+                  isRiderAssigned={Boolean(deliveryPartner)}
+                  orderStatus={status}
+                  height="300px"
+                  restaurantAddress={restAddr}
+                  customerAddress={custAddr}
+                />
+              </Suspense>
+            </div>
+          );
+        })()}
 
         {/* Ordered Items List */}
         <div className="space-y-3">
@@ -167,7 +264,8 @@ const OrderDetailPage = () => {
               <FiMapPin className="text-brand w-3.5 h-3.5" /> Delivery Address
             </div>
             <p className="text-xs text-text-secondary">
-              {deliveryAddress.addressLine1}, {deliveryAddress.city} - {deliveryAddress.pinCode}
+              {deliveryAddress.addressLine1 || deliveryAddress.street}, {deliveryAddress.city} -{' '}
+              {deliveryAddress.pincode || deliveryAddress.pinCode}
             </p>
           </div>
         )}

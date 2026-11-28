@@ -18,7 +18,9 @@ const OrderTimeline = ({ status }) => {
       case 'confirmed':
         return 1;
       case 'preparing':
+      case 'ready_for_pickup':
         return 2;
+      case 'picked_up':
       case 'out_for_delivery':
         return 3;
       case 'delivered':

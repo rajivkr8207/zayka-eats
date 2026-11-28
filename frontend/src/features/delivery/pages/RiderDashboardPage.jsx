@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router';
 import { FiDollarSign, FiCheckCircle, FiClock, FiAlertCircle, FiRefreshCw, FiPackage } from 'react-icons/fi';
 import { useDelivery } from '../hooks/useDelivery.js';
@@ -6,6 +6,7 @@ import DutyToggle from '../components/DutyToggle.jsx';
 import TaskCard from '../components/TaskCard.jsx';
 import { deliveryService } from '../services/delivery.service.js';
 import { toast } from 'react-toastify';
+import { getSocket } from '../../../lib/socket.js';
 
 const RiderDashboardPage = () => {
   const { profile, isOnline, isLoading, toggleDuty, refetch } = useDelivery();
@@ -13,42 +14,91 @@ const RiderDashboardPage = () => {
   const [availableTasks, setAvailableTasks] = useState([]);
   const [isFetchingTasks, setIsFetchingTasks] = useState(false);
   const [isUpdatingTask, setIsUpdatingTask] = useState(false);
+  const [riderGps, setRiderGps] = useState(null); // { latitude, longitude }
+  const lastFetchRef = useRef(0);
 
-  const isVerified = profile?.deliveryPartner?.verificationStatus === 'approved';
-  const partnerInfo = profile?.deliveryPartner;
+  const isVerified =
+    (profile?.verificationStatus || profile?.deliveryPartner?.verificationStatus) === 'approved';
+  const partnerInfo = profile?.deliveryPartner || profile;
 
   // ── Fetch active + available tasks
-  const fetchTasks = useCallback(async () => {
-    if (!isVerified) return;
-    try {
-      setIsFetchingTasks(true);
-      const [activeRes, availableRes] = await Promise.allSettled([
-        deliveryService.getActiveTask(),
-        deliveryService.getAvailableTasks(),
-      ]);
+  const fetchTasks = useCallback(
+    async ({ silent = false, force = false } = {}) => {
+      if (!isVerified) return;
+      const now = Date.now();
+      if (!force && now - lastFetchRef.current < 3000) return;
+      lastFetchRef.current = now;
 
-      if (activeRes.status === 'fulfilled') {
-        const data = activeRes.value.data?.data;
-        setActiveTask(data?.activeTask || null);
-      }
+      try {
+        if (!silent) setIsFetchingTasks(true);
+        const [activeRes, availableRes] = await Promise.allSettled([
+          deliveryService.getActiveTask(),
+          deliveryService.getAvailableTasks(),
+        ]);
 
-      if (availableRes.status === 'fulfilled') {
-        const data = availableRes.value.data?.data;
-        setAvailableTasks(Array.isArray(data?.availableTasks) ? data.availableTasks : []);
+        if (activeRes.status === 'fulfilled') {
+          const data = activeRes.value.data?.data;
+          setActiveTask(data?.activeTask || null);
+        }
+
+        if (availableRes.status === 'fulfilled') {
+          const data = availableRes.value.data?.data;
+          setAvailableTasks(Array.isArray(data?.availableTasks) ? data.availableTasks : []);
+        }
+      } catch {
+        // silent — not critical on first load
+      } finally {
+        if (!silent) setIsFetchingTasks(false);
       }
-    } catch {
-      // silent — not critical on first load
-    } finally {
-      setIsFetchingTasks(false);
-    }
-  }, [isVerified]);
+    },
+    [isVerified],
+  );
 
   useEffect(() => {
-    fetchTasks();
-    // Refresh every 30s while online
-    const interval = isOnline ? setInterval(fetchTasks, 30000) : null;
-    return () => { if (interval) clearInterval(interval); };
+    fetchTasks({ force: true });
+    // Fallback poll every 60s when online & visible; Socket.IO handles instant updates
+    const interval = isOnline
+      ? setInterval(() => {
+          if (document.visibilityState === 'visible') {
+            fetchTasks({ silent: true });
+          }
+        }, 60000)
+      : null;
+    const socket = getSocket();
+    const handleTaskUpdate = () => {
+      if (isOnline) fetchTasks({ silent: true, force: true });
+    };
+    if (socket) {
+      socket.on('delivery:tasks_updated', handleTaskUpdate);
+      socket.on('order:status_updated', handleTaskUpdate);
+    }
+    return () => {
+      if (interval) clearInterval(interval);
+      if (socket) {
+        socket.off('delivery:tasks_updated', handleTaskUpdate);
+        socket.off('order:status_updated', handleTaskUpdate);
+      }
+    };
   }, [fetchTasks, isOnline]);
+
+  // ── Track rider's own GPS for the map ──────────────────────────────────────
+  useEffect(() => {
+    if (!navigator.geolocation) return;
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        setRiderGps({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+      },
+      () => {
+        // permission denied or error — try one-shot
+        navigator.geolocation.getCurrentPosition(
+          (pos) => setRiderGps({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+          () => {}
+        );
+      },
+      { enableHighAccuracy: true, maximumAge: 15000, timeout: 10000 }
+    );
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, []);
 
   // ── Accept a new delivery task
   const handleAcceptTask = async (taskId) => {
@@ -178,6 +228,7 @@ const RiderDashboardPage = () => {
             onStatusUpdate={handleStatusUpdate}
             onComplete={handleCompleteTask}
             isUpdating={isUpdatingTask}
+            riderCoords={riderGps}
           />
         ) : (
           <div className="p-8 rounded-3xl bg-surface border border-border-subtle text-center space-y-2">
@@ -224,6 +275,7 @@ const RiderDashboardPage = () => {
                   onAccept={handleAcceptTask}
                   isUpdating={isUpdatingTask}
                   isAvailable
+                  riderCoords={riderGps}
                 />
               ))}
             </div>

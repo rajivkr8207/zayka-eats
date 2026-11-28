@@ -4,7 +4,7 @@ import authRouter from './modules/user/user.route.js';
 import restaurantRouter from './modules/Restaurant/Restaurant.route.js';
 import menuRouter from './modules/menu/menu.route.js';
 import foodCategoryRouter from './modules/foodcategory/foodcategory.route.js';
-import addressRouter from './modules/adress/adress.route.js';
+import addressRouter from './modules/address/address.route.js';
 import cartRouter from './modules/cart/cart.route.js';
 import orderRouter from './modules/order/order.route.js';
 import paymentRouter from './modules/payment/payment.route.js';

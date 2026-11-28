@@ -3,7 +3,7 @@ import { FiHome, FiBriefcase, FiMapPin, FiCheckCircle, FiTrash2, FiEdit2 } from 
 const AddressCard = ({ address, onEdit, onDelete, onSetDefault }) => {
   if (!address) return null;
 
-  const { _id, label, addressType, addressLine1, city, state, pinCode, pincode, landmark, isDefault, fullName } = address;
+  const { _id, label, addressType, addressLine1, city, state, pinCode, pincode, landmark, isDefault } = address;
   const displayLabel = (label || addressType || 'HOME').toUpperCase();
 
   const getIcon = () => {

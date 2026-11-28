@@ -4,6 +4,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import Navbar from './Navbar.jsx';
 import Footer from './Footer.jsx';
 import BottomNav from './BottomNav.jsx';
+import ActiveOrderBar from '../../features/order/components/ActiveOrderBar.jsx';
 import CartConflictModal from '../../features/cart/components/CartConflictModal.jsx';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -16,16 +17,19 @@ import {
 import { fetchCart } from '../../features/cart/cart.slice.js';
 import { clearAuth, fetchCurrentUser } from '../../features/auth/auth.slice.js';
 import { initializeSocket } from '../../lib/socket.js';
+import { ROLES } from '../../constants/roles.js';
 
 const MainLayout = () => {
   const dispatch = useDispatch();
-  const { isAuthenticated } = useSelector((state) => state.auth);
+  const { isAuthenticated, user } = useSelector((state) => state.auth);
   const themeMode = useSelector((state) => state.theme.mode);
 
-  // Initialize socket & fetch active cart when authenticated
+  // Initialize socket & fetch active cart (customers only) when authenticated
   useEffect(() => {
     if (isAuthenticated) {
-      dispatch(fetchCart());
+      if (!user?.role || user?.role === ROLES.CUSTOMER) {
+        dispatch(fetchCart());
+      }
       const socket = initializeSocket();
 
       if (socket) {
@@ -54,7 +58,7 @@ const MainLayout = () => {
         });
       }
     }
-  }, [dispatch, isAuthenticated]);
+  }, [dispatch, isAuthenticated, user?.role]);
 
   // Handle global auth:logout custom event
   useEffect(() => {
@@ -74,6 +78,7 @@ const MainLayout = () => {
       </main>
 
       <Footer />
+      <ActiveOrderBar />
       <BottomNav />
       <CartConflictModal />
 

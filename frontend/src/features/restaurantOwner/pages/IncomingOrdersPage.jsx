@@ -4,8 +4,9 @@ import { ownerService } from '../services/owner.service.js';
 import OwnerOrderCard from '../components/OwnerOrderCard.jsx';
 import { FiRefreshCw, FiShoppingBag } from 'react-icons/fi';
 import { toast } from 'react-toastify';
+import { getSocket } from '../../../lib/socket.js';
 
-const STATUS_FILTERS = ['all', 'pending', 'confirmed', 'preparing', 'out_for_delivery'];
+const STATUS_FILTERS = ['all', 'pending', 'confirmed', 'preparing', 'ready_for_pickup', 'out_for_delivery'];
 
 const IncomingOrdersPage = () => {
   const { restaurants, isLoading: isRestaurantsLoading } = useOwnerRestaurant();
@@ -21,23 +22,68 @@ const IncomingOrdersPage = () => {
     }
   }, [restaurants, selectedRestaurantId]);
 
-  const fetchOrders = useCallback(async () => {
-    if (!selectedRestaurantId) return;
-    try {
-      setIsLoadingOrders(true);
-      const res = await ownerService.getRestaurantOrders(selectedRestaurantId);
-      const list = res.data?.data?.orders || res.data?.data || [];
-      setOrders(Array.isArray(list) ? list : []);
-    } catch {
-      toast.error('Failed to load restaurant orders');
-    } finally {
-      setIsLoadingOrders(false);
-    }
-  }, [selectedRestaurantId]);
+  const fetchOrders = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!selectedRestaurantId) return;
+      try {
+        if (!silent) setIsLoadingOrders(true);
+        const res = await ownerService.getRestaurantOrders(selectedRestaurantId);
+        const list = res.data?.data?.orders || res.data?.data || [];
+        setOrders(Array.isArray(list) ? list : []);
+      } catch {
+        if (!silent) toast.error('Failed to load restaurant orders');
+      } finally {
+        if (!silent) setIsLoadingOrders(false);
+      }
+    },
+    [selectedRestaurantId],
+  );
 
   useEffect(() => {
     fetchOrders();
   }, [fetchOrders]);
+
+  // Real-time Socket.IO + 15s background polling for instant incoming orders
+  useEffect(() => {
+    if (!selectedRestaurantId) return;
+
+    const socket = getSocket();
+    const handleNewOrder = (payload) => {
+      if (!payload?.restaurantId || payload.restaurantId === selectedRestaurantId) {
+        fetchOrders({ silent: true });
+        toast.info(`New Order #${payload?.orderNumber || ''} arrived! 🔔`);
+      }
+    };
+    const handleStatusUpdated = () => {
+      fetchOrders({ silent: true });
+    };
+    const handleNotification = (notification) => {
+      if (notification?.type === 'order_placed') {
+        fetchOrders({ silent: true });
+      }
+    };
+
+    if (socket) {
+      socket.on('order:new', handleNewOrder);
+      socket.on('order:status_updated', handleStatusUpdated);
+      socket.on('notification:new', handleNotification);
+    }
+
+    const pollTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        fetchOrders({ silent: true });
+      }
+    }, 60000);
+
+    return () => {
+      clearInterval(pollTimer);
+      if (socket) {
+        socket.off('order:new', handleNewOrder);
+        socket.off('order:status_updated', handleStatusUpdated);
+        socket.off('notification:new', handleNotification);
+      }
+    };
+  }, [selectedRestaurantId, fetchOrders]);
 
   const handleStatusUpdate = async (orderId, newStatus) => {
     try {

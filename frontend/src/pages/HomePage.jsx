@@ -1,15 +1,22 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Link } from 'react-router';
+import { Link, Navigate } from 'react-router';
+import { useSelector } from 'react-redux';
 import { FiArrowRight, FiTruck, FiMapPin, FiCompass } from 'react-icons/fi';
 import { restaurantService } from '../features/restaurant/services/restaurant.service.js';
 import RestaurantCard from '../features/restaurant/components/RestaurantCard.jsx';
 import RestaurantCardSkeleton from '../features/restaurant/components/RestaurantCardSkeleton.jsx';
+import { ROLES } from '../constants/roles.js';
 
 const HomePage = () => {
+  const { isAuthenticated, user } = useSelector((state) => state.auth);
   const [restaurants, setRestaurants] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [userCoords, setUserCoords] = useState(null);
   const [locationName, setLocationName] = useState('Detecting location...');
+
+  const isNonCustomerRole =
+    isAuthenticated &&
+    [ROLES.DELIVERY_PARTNER, ROLES.RESTAURANT_OWNER, ROLES.ADMIN].includes(user?.role);
 
   const categories = [
     { id: '1', name: 'Biryani', icon: '🍚', count: '14 places' },
@@ -34,6 +41,7 @@ const HomePage = () => {
   }, []);
 
   useEffect(() => {
+    if (isNonCustomerRole) return;
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         async (position) => {
@@ -65,7 +73,17 @@ const HomePage = () => {
       setLocationName('Popular Food Spots');
       fetchFallbackRestaurants();
     }
-  }, [fetchFallbackRestaurants]);
+  }, [fetchFallbackRestaurants, isNonCustomerRole]);
+
+  if (isAuthenticated && user?.role === ROLES.DELIVERY_PARTNER) {
+    return <Navigate to="/rider/dashboard" replace />;
+  }
+  if (isAuthenticated && user?.role === ROLES.RESTAURANT_OWNER) {
+    return <Navigate to="/owner/dashboard" replace />;
+  }
+  if (isAuthenticated && user?.role === ROLES.ADMIN) {
+    return <Navigate to="/admin/dashboard" replace />;
+  }
 
   return (
     <div className="space-y-12">

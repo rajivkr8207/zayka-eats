@@ -8,7 +8,7 @@ import {
   updateAddress,
   setDefaultAddress,
   deleteAddress,
-} from './adress.service.js';
+} from './address.service.js';
 
 // ─────────────────────────────────────────────
 // GET /api/v1/addresses/reverse-geocode (Public / Authenticated)

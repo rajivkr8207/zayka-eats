@@ -1,4 +1,4 @@
-import Address from './adress.model.js';
+import Address from './address.model.js';
 import { ApiError } from '../../utils/ApiError.js';
 import logger from '../../config/logger.js';
 
@@ -276,8 +276,8 @@ export const updateAddress = async ({ addressId, userId, updateData }) => {
       : null;
   const lng =
     updateData.longitude !== undefined &&
-    updateData.longitude !== null &&
-    updateData.longitude !== ''
+      updateData.longitude !== null &&
+      updateData.longitude !== ''
       ? Number(updateData.longitude)
       : null;
 

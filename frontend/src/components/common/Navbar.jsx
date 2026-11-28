@@ -20,6 +20,16 @@ const Navbar = () => {
   const { isAuthenticated, user } = useSelector((state) => state.auth);
   const totalItems = useSelector((state) => state.cart.totalItems);
 
+  const isCustomerOrGuest = !isAuthenticated || user?.role === ROLES.CUSTOMER || !user?.role;
+  const homePath =
+    isAuthenticated && user?.role === ROLES.DELIVERY_PARTNER
+      ? '/rider/dashboard'
+      : isAuthenticated && user?.role === ROLES.RESTAURANT_OWNER
+        ? '/owner/dashboard'
+        : isAuthenticated && user?.role === ROLES.ADMIN
+          ? '/admin/dashboard'
+          : '/';
+
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -41,7 +51,7 @@ const Navbar = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
         {/* Left: Brand Logo & Location */}
         <div className="flex items-center gap-6">
-          <Link to="/" className="flex items-center gap-2 group flex-shrink-0">
+          <Link to={homePath} className="flex items-center gap-2 group flex-shrink-0">
             <div className="w-9 h-9 rounded-xl bg-brand text-white flex items-center justify-center font-black text-lg shadow-md group-hover:scale-105 transition-transform">
               Z
             </div>
@@ -55,31 +65,35 @@ const Navbar = () => {
             </div>
           </Link>
 
-          {/* Location Picker Pill (Desktop) */}
-          <Link
-            to="/explore"
-            className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface border border-border-subtle text-xs text-text-secondary hover:border-border-strong cursor-pointer transition-colors"
-          >
-            <FiMapPin className="text-brand w-3.5 h-3.5 flex-shrink-0" />
-            <span className="font-medium truncate max-w-[150px]">Near You 📍</span>
-            <FiChevronDown className="w-3 h-3 text-text-muted" />
-          </Link>
+          {/* Location Picker Pill (Desktop - Customer/Guest only) */}
+          {isCustomerOrGuest && (
+            <Link
+              to="/explore"
+              className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface border border-border-subtle text-xs text-text-secondary hover:border-border-strong cursor-pointer transition-colors"
+            >
+              <FiMapPin className="text-brand w-3.5 h-3.5 flex-shrink-0" />
+              <span className="font-medium truncate max-w-[150px]">Near You 📍</span>
+              <FiChevronDown className="w-3 h-3 text-text-muted" />
+            </Link>
+          )}
         </div>
 
-        {/* Center: Search Bar (Desktop) */}
-        <form
-          onSubmit={handleSearch}
-          className="hidden lg:flex flex-1 max-w-md items-center relative"
-        >
-          <FiSearch className="absolute left-3.5 w-4 h-4 text-text-muted" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search restaurants, cuisines, or dishes..."
-            className="w-full pl-10 pr-4 py-2 rounded-xl bg-surface border border-border-subtle text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition-all"
-          />
-        </form>
+        {/* Center: Search Bar (Desktop - Customer/Guest only) */}
+        {isCustomerOrGuest && (
+          <form
+            onSubmit={handleSearch}
+            className="hidden lg:flex flex-1 max-w-md items-center relative"
+          >
+            <FiSearch className="absolute left-3.5 w-4 h-4 text-text-muted" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search restaurants, cuisines, or dishes..."
+              className="w-full pl-10 pr-4 py-2 rounded-xl bg-surface border border-border-subtle text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition-all"
+            />
+          </form>
+        )}
 
         {/* Right: Actions */}
         <div className="flex items-center gap-3">
@@ -89,20 +103,22 @@ const Navbar = () => {
           {/* Real-time Notifications */}
           <NotificationDropdown />
 
-          {/* Cart Button */}
-          <Link
-            to="/cart"
-            className="relative flex items-center gap-2 py-2 px-3.5 rounded-xl bg-surface border border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-strong transition-all group"
-            title="Shopping Cart"
-          >
-            <FiShoppingBag className="w-4 h-4 text-text-secondary group-hover:text-brand transition-colors" />
-            <span className="hidden sm:inline text-xs font-semibold">Cart</span>
-            {totalItems > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-brand text-white text-[10px] font-bold min-w-[20px] text-center">
-                {totalItems}
-              </span>
-            )}
-          </Link>
+          {/* Cart Button (Customer/Guest only) */}
+          {isCustomerOrGuest && (
+            <Link
+              to="/cart"
+              className="relative flex items-center gap-2 py-2 px-3.5 rounded-xl bg-surface border border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-strong transition-all group"
+              title="Shopping Cart"
+            >
+              <FiShoppingBag className="w-4 h-4 text-text-secondary group-hover:text-brand transition-colors" />
+              <span className="hidden sm:inline text-xs font-semibold">Cart</span>
+              {totalItems > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-brand text-white text-[10px] font-bold min-w-[20px] text-center">
+                  {totalItems}
+                </span>
+              )}
+            </Link>
+          )}
 
           {/* User Account / Login */}
           {isAuthenticated ? (

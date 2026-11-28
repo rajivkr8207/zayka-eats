@@ -1,7 +1,7 @@
 import Order from './order.model.js';
 import Cart from '../cart/cart.model.js';
 import Restaurant from '../Restaurant/Restaurant.model.js';
-import Address from '../adress/adress.model.js';
+import Address from '../address/address.model.js';
 import User from '../user/user.model.js';
 import DeliveryPartner from '../delivery/delivery.model.js';
 import { recordCouponUsage } from '../coupon/coupon.service.js';
@@ -10,6 +10,7 @@ import {
   cancelRedemption,
 } from '../couponredemption/couponredemption.service.js';
 import { sendNotification } from '../notification/notification.service.js';
+import { emitToUser, getIO } from '../../config/socket.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { ROLES } from '../../constants/roles.js';
 
@@ -186,6 +187,21 @@ export const createOrderFromCart = async ({
       type: 'order_placed',
       orderId: order._id,
     }).catch((err) => console.error('Restaurant notification failed:', err));
+
+    emitToUser(restaurant.owner, 'order:new', {
+      orderId: order._id,
+      orderNumber: order.orderNumber,
+      restaurantId: restaurant._id,
+    });
+  }
+
+  emitToUser(user._id, 'order:status_updated', {
+    orderId: order._id,
+    orderStatus: order.orderStatus,
+  });
+
+  if (['confirmed', 'preparing', 'ready_for_pickup'].includes(order.orderStatus)) {
+    getIO()?.emit('delivery:tasks_updated', { orderId: order._id });
   }
 
   return order;
@@ -306,7 +322,7 @@ export const getRestaurantOrders = async (restaurantId, user, queryParams = {}) 
 // ─────────────────────────────────────────────
 export const getOrderById = async (orderId, user) => {
   const order = await Order.findById(orderId)
-    .populate('restaurant', 'name slug logo address city phone owner')
+    .populate('restaurant', 'name slug logo address city state pincode phone owner location')
     .populate('user', 'fullName mobile email')
     .populate('deliveryPartner', 'fullName mobile');
 
@@ -327,7 +343,24 @@ export const getOrderById = async (orderId, user) => {
     throw new ApiError(403, 'You are not authorized to view this order');
   }
 
-  return order;
+  const orderObj = order.toObject();
+
+  // Attach rider's latest GPS coordinates if a delivery partner is assigned
+  if (order.deliveryPartner?._id) {
+    const partnerDoc = await DeliveryPartner.findOne({ user: order.deliveryPartner._id })
+      .select('currentLocation lastActiveAt')
+      .lean();
+    const coords = partnerDoc?.currentLocation?.coordinates;
+    if (Array.isArray(coords) && coords.length === 2 && (coords[0] !== 0 || coords[1] !== 0)) {
+      orderObj.riderLocation = {
+        latitude: coords[1],
+        longitude: coords[0],
+        updatedAt: partnerDoc.lastActiveAt,
+      };
+    }
+  }
+
+  return orderObj;
 };
 
 // ─────────────────────────────────────────────
@@ -429,6 +462,31 @@ export const updateOrderStatus = async ({ orderId, user, newStatus, note = '' })
       type: statusNotificationMap[newStatus].type,
       orderId: order._id,
     }).catch((err) => console.error('Status notification failed:', err));
+  }
+
+  // Real-time socket updates for customer, restaurant owner, and riders
+  emitToUser(order.user, 'order:status_updated', {
+    orderId: order._id,
+    orderStatus: newStatus,
+  });
+
+  const restDoc = await Restaurant.findById(order.restaurant).select('owner').lean();
+  if (restDoc?.owner) {
+    emitToUser(restDoc.owner, 'order:status_updated', {
+      orderId: order._id,
+      orderStatus: newStatus,
+    });
+  }
+
+  if (order.deliveryPartner) {
+    emitToUser(order.deliveryPartner, 'order:status_updated', {
+      orderId: order._id,
+      orderStatus: newStatus,
+    });
+  }
+
+  if (['confirmed', 'preparing', 'ready_for_pickup'].includes(newStatus) && !order.deliveryPartner) {
+    getIO()?.emit('delivery:tasks_updated', { orderId: order._id });
   }
 
   return order;

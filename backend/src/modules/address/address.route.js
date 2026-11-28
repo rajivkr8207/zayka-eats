@@ -7,14 +7,14 @@ import {
   updateAddressController,
   setDefaultAddressController,
   deleteAddressController,
-} from './adress.controller.js';
+} from './address.controller.js';
 import { verifyJWT } from '../../middlewares/auth.middleware.js';
 import {
   reverseGeocodeValidation,
   createAddressValidation,
   updateAddressValidation,
   addressIdParamValidation,
-} from './adress.validate.js';
+} from './address.validate.js';
 
 const addressRouter = Router();
 

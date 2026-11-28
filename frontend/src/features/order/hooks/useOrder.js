@@ -28,11 +28,13 @@ export const useOrder = () => {
     setError(null);
     try {
       const response = await orderService.getOrderById(orderId);
-      setCurrentOrder(response.data.data.order);
-      return response.data.data.order;
+      const orderData = response.data?.data?.order || response.data?.data;
+      setCurrentOrder(orderData);
+      return orderData;
     } catch (err) {
       const msg = err.response?.data?.message || 'Failed to fetch order details';
       setError(msg);
+      setCurrentOrder(null);
       throw err;
     } finally {
       setIsLoading(false);

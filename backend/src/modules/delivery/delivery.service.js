@@ -5,6 +5,7 @@ import { ApiError } from '../../utils/ApiError.js';
 import { ROLES } from '../../constants/roles.js';
 import { UploadImageToImageKit } from '../../services/image.service.js';
 import { sendNotification } from '../notification/notification.service.js';
+import { emitToUser, getIO } from '../../config/socket.js';
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 
@@ -272,6 +273,18 @@ export const updateLiveLocation = async ({ userId, latitude, longitude }) => {
   partner.lastActiveAt = new Date();
   await partner.save();
 
+  if (partner.currentOrder) {
+    const activeOrder = await Order.findById(partner.currentOrder).select('user orderStatus').lean();
+    if (activeOrder?.user && !['delivered', 'cancelled'].includes(activeOrder.orderStatus)) {
+      emitToUser(activeOrder.user, 'rider:location_updated', {
+        orderId: activeOrder._id.toString(),
+        latitude: lat,
+        longitude: lng,
+        updatedAt: partner.lastActiveAt,
+      });
+    }
+  }
+
   return {
     currentLocation: partner.currentLocation,
     lastActiveAt: partner.lastActiveAt,
@@ -376,6 +389,12 @@ export const acceptDeliveryTask = async ({ user, orderId }) => {
     orderId: order._id,
   }).catch((err) => console.error('Delivery assigned notification failed:', err));
 
+  emitToUser(order.user, 'order:status_updated', {
+    orderId: order._id,
+    orderStatus: order.orderStatus,
+  });
+  getIO()?.emit('delivery:tasks_updated', { orderId: order._id });
+
   return { order, partner };
 };
 
@@ -423,6 +442,12 @@ export const completeDeliveryTask = async ({ user, orderId, paymentReceived = fa
   partner.status = partner.isOnline ? 'online' : 'offline';
   partner.totalDeliveries = (partner.totalDeliveries || 0) + 1;
   await partner.save();
+
+  emitToUser(order.user, 'order:status_updated', {
+    orderId: order._id,
+    orderStatus: 'delivered',
+  });
+  getIO()?.emit('delivery:tasks_updated', { orderId: order._id });
 
   return { order, partner };
 };
@@ -518,7 +543,7 @@ export const getActiveDeliveryTask = async (user) => {
     deliveryPartner: userId,
     orderStatus: { $nin: ['delivered', 'cancelled'] },
   })
-    .populate('restaurant', 'name slug logo address city phone')
+    .populate('restaurant', 'name slug logo address city phone location')
     .populate('user', 'fullName mobile email')
     .lean();
 
@@ -545,7 +570,7 @@ export const getAvailableDeliveryTasks = async (user) => {
   })
     .sort({ createdAt: -1 })
     .limit(20)
-    .populate('restaurant', 'name slug logo address city phone')
+    .populate('restaurant', 'name slug logo address city phone location')
     .populate('user', 'fullName mobile email')
     .lean();
 

@@ -11,9 +11,12 @@ const OrderCard = ({ order }) => {
     restaurant,
     items = [],
     totalAmount,
-    status,
+    orderStatus,
+    status: _status,
     createdAt,
   } = order;
+
+  const status = orderStatus || _status;
 
   const formattedDate = createdAt
     ? new Date(createdAt).toLocaleDateString('en-IN', {
