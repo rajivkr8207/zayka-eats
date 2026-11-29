@@ -4,6 +4,7 @@ import { AllRoutes } from './app.routes.js';
 import path from 'path';
 import { errorHandler } from './middlewares/error.middlewares.js';
 const app = express();
+app.set('trust proxy', 1);
 
 Middleware(app);
 app.use('/api/v1', AllRoutes);

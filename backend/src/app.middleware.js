@@ -15,10 +15,18 @@ const corsOption = {
   allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
 };
 
-const limiter = rateLimit({
-  windowMs: 1 * 60 * 1000, // 1 minutes
-  max: 100,
-  message: 'Too many requests from this IP, please try again in 15 minutes',
+const apiLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 10000,
+  message: 'Too many requests from this IP, please try again in a minute.',
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const authLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 30,
+  message: 'Too many authentication attempts, please try again in a minute.',
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -48,5 +56,7 @@ export const Middleware = (app) => {
   app.use(compression());
   app.use(express.static('public/dist'));
   app.use(hpp());
-  app.use('/api', limiter);
+  app.use('/api/v1/auth/login', authLimiter);
+  app.use('/api/v1/auth/register', authLimiter);
+  app.use('/api', apiLimiter);
 };

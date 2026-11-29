@@ -4,6 +4,7 @@ import FoodCategory from '../foodcategory/foodcategory.model.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { ROLES } from '../../constants/roles.js';
 import { UploadImageToImageKit } from '../../services/image.service.js';
+import { getOrSetCache } from '../../utils/cache.js';
 
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB
 
@@ -75,17 +76,29 @@ export const createMenu = async ({ user, restaurantId, menuData, imageBuffer, im
 // GET MENUS BY RESTAURANT
 // ─────────────────────────────────────────────
 export const getMenusByRestaurant = async (restaurantId, queryParams = {}) => {
-  const restaurant = await Restaurant.findById(restaurantId).select('_id name isActive');
-  if (!restaurant) {
-    throw new ApiError(404, 'Restaurant not found');
-  }
+  const isActiveFilter =
+    queryParams.isActive !== undefined
+      ? queryParams.isActive === 'true' || queryParams.isActive === true
+      : 'all';
+  const cacheKey = `menus:restaurant:${restaurantId}:${isActiveFilter}`;
 
-  const filter = { restaurant: restaurantId };
-  if (queryParams.isActive !== undefined) {
-    filter.isActive = queryParams.isActive === 'true' || queryParams.isActive === true;
-  }
+  return getOrSetCache(
+    cacheKey,
+    async () => {
+      const restaurant = await Restaurant.findById(restaurantId).select('_id name isActive').lean();
+      if (!restaurant) {
+        throw new ApiError(404, 'Restaurant not found');
+      }
 
-  return Menu.find(filter).sort({ sortOrder: 1, createdAt: 1 }).lean();
+      const filter = { restaurant: restaurantId };
+      if (queryParams.isActive !== undefined) {
+        filter.isActive = queryParams.isActive === 'true' || queryParams.isActive === true;
+      }
+
+      return Menu.find(filter).sort({ sortOrder: 1, createdAt: 1 }).lean();
+    },
+    30,
+  );
 };
 
 // ─────────────────────────────────────────────

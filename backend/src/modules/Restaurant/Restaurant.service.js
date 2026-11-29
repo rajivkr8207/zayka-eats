@@ -4,7 +4,7 @@ import User from '../user/user.model.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { ROLES } from '../../constants/roles.js';
 import { UploadImageToImageKit } from '../../services/image.service.js';
-import { deleteCache } from '../../utils/cache.js';
+import { deleteCache, getOrSetCache } from '../../utils/cache.js';
 import logger from '../../config/logger.js';
 
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB
@@ -410,23 +410,42 @@ export const getAllRestaurants = async (queryParams) => {
     else if (sort === 'rating') sortOption = { averageRating: -1, totalReviews: -1 };
   }
 
-  const [restaurants, total] = await Promise.all([
-    Restaurant.find(filter)
-      .sort(hasGeoCoordinates ? undefined : sortOption)
-      .skip(skip)
-      .limit(limitNum)
-      .select('-__v')
-      .lean(),
-    Restaurant.countDocuments(filter),
-  ]);
-
-  return {
-    restaurants,
-    total,
+  const cacheKey = `restaurants:list:${JSON.stringify({
+    city: city || '',
+    cuisine: cuisine || '',
+    search: search || '',
+    isOpen: isOpen ?? '',
+    lat: hasGeoCoordinates ? Number(latitude).toFixed(3) : '',
+    lng: hasGeoCoordinates ? Number(longitude).toFixed(3) : '',
+    maxDistanceKm,
     page: pageNum,
     limit: limitNum,
-    totalPages: Math.ceil(total / limitNum),
-  };
+    sort,
+  })}`;
+
+  return getOrSetCache(
+    cacheKey,
+    async () => {
+      const [restaurants, total] = await Promise.all([
+        Restaurant.find(filter)
+          .sort(hasGeoCoordinates ? undefined : sortOption)
+          .skip(skip)
+          .limit(limitNum)
+          .select('-__v')
+          .lean(),
+        Restaurant.countDocuments(filter),
+      ]);
+
+      return {
+        restaurants,
+        total,
+        page: pageNum,
+        limit: limitNum,
+        totalPages: Math.ceil(total / limitNum),
+      };
+    },
+    30,
+  );
 };
 
 // ─────────────────────────────────────────────
