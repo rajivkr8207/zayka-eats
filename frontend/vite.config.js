@@ -1,11 +1,13 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { env } from 'node:process';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const backendProxyTarget = env.BACKEND_PROXY_TARGET || 'http://localhost:8000';
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -18,12 +20,12 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:8000',
+        target: backendProxyTarget,
         changeOrigin: true,
         secure: false,
       },
       '/socket.io': {
-        target: 'http://localhost:8000',
+        target: backendProxyTarget,
         ws: true,
       },
     },
