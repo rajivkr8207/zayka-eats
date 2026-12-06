@@ -1,28 +1,30 @@
-# ---------- Stage 1: Frontend build ----------
-FROM node:20-alpine AS frontend-build
+# Build the frontend assets.
+FROM node:22-alpine AS frontend_builder
+
 WORKDIR /app/frontend
 
 COPY frontend/package*.json ./
-RUN npm install
+
+RUN npm ci
 
 COPY frontend/ ./
-ARG VITE_API_BASE_URL
-ARG VITE_SOCKET_URL
-ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
-ENV VITE_SOCKET_URL=$VITE_SOCKET_URL
+
 RUN npm run build
 
-# ---------- Stage 2: Backend ----------
-FROM node:20-alpine
-WORKDIR /app/backend
+# Run the API and serve the built frontend.
+FROM node:22-alpine
 
-COPY backend/package*.json ./
-RUN npm install --omit=dev
-
-COPY backend/ ./
-
-COPY --from=frontend-build /app/frontend/dist ./public/dist
+WORKDIR /app
 
 ENV NODE_ENV=production
+
+COPY backend/package*.json ./
+
+RUN npm ci --omit=dev
+
+COPY backend/ ./
+COPY --from=frontend_builder /app/frontend/dist ./public/dist
+
 EXPOSE 8000
+
 CMD ["node", "server.js"]

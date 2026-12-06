@@ -1,6 +1,6 @@
 const config = {
   apiBaseUrl: import.meta.env.VITE_API_BASE_URL || '',
-  socketUrl: import.meta.env.VITE_SOCKET_URL || 'http://localhost:8000',
+  socketUrl: import.meta.env.VITE_SOCKET_URL || window.location.origin,
   appName: 'Zayka Eats',
   currencySymbol: '₹',
   defaultDeliveryFee: 40,
